@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { drawBadge } from './badge';
 import { expiryWarning } from './expiry';
 import type {
   CredentialsForm,
@@ -44,6 +45,15 @@ export default function App() {
     void window.api.getPollState().then(setPollState);
     return unsubscribe;
   }, []);
+
+  // Badge dei non letti sull'icona della barra delle applicazioni
+  const unreadCount = pollState?.items.filter((i) => i.unread).length ?? 0;
+  useEffect(() => {
+    window.api.setBadge(
+      unreadCount,
+      unreadCount > 0 ? drawBadge(unreadCount) : null,
+    );
+  }, [unreadCount]);
 
   function selectIssue(issueKey: string) {
     setSelectedKey(issueKey);

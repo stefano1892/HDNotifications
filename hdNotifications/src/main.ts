@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeImage, shell } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import {
@@ -99,6 +99,23 @@ app.whenReady().then(async () => {
   ipcMain.handle('poll:now', () => pollNow());
   ipcMain.handle('poll:markRead', (_event, issueKey: unknown) => {
     if (typeof issueKey === 'string') markRead(issueKey);
+  });
+  ipcMain.on('app:setBadge', (event, count: unknown, image: unknown) => {
+    const n =
+      typeof count === 'number' && Number.isInteger(count) && count > 0
+        ? count
+        : 0;
+    // Windows: icona sovrapposta; macOS/Linux: badge nativo del dock/launcher
+    app.setBadgeCount(n);
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    const icon =
+      n > 0 &&
+      typeof image === 'string' &&
+      image.startsWith('data:image/png;base64,')
+        ? nativeImage.createFromDataURL(image)
+        : null;
+    win.setOverlayIcon(icon, n > 0 ? `${n} da leggere` : '');
   });
   ipcMain.handle('jira:openIssue', async (_event, issueKey: unknown) => {
     // Solo chiavi Jira valide, per non aprire URL arbitrari

@@ -616,6 +616,43 @@ button.secondary {
   color: #7f5f01;
 }
 
+.tag-change {
+  background: #e9f2ff;
+  color: #0055cc;
+}
+
+.tag-left {
+  background: #dfe1e6;
+  color: #44546f;
+}
+
+.detail-left {
+  margin: -0.5rem 0 1.25rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #8590a2;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.changes {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.changes li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.change-date {
+  display: inline-block;
+  min-width: 8rem;
+  margin-right: 0.5rem;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .detail-top {
   display: flex;
   align-items: center;

@@ -151,15 +151,57 @@ function toJqlDate(date: Date): string {
 
 // Issue della JQL aggiornate da `since` in poi (precisione al minuto:
 // il filtro esatto su created dei task/commenti lo fa il chiamante)
-export async function searchUpdatedSince(
+export function searchUpdatedSince(
   jql: string,
   since: Date,
 ): Promise<JiraIssue[]> {
   const where = jql.replace(/\s+ORDER\s+BY\s[\s\S]*$/i, '').trim();
   const updated = `updated >= "${toJqlDate(since)}"`;
-  const fullJql =
-    (where ? `(${where}) AND ${updated}` : updated) + ' ORDER BY updated DESC';
+  return search(
+    (where ? `(${where}) AND ${updated}` : updated) + ' ORDER BY updated DESC',
+  );
+}
 
+const KEYS_PER_QUERY = 50;
+
+// Issue indicate per chiave, aggiornate da `since` in poi, a prescindere
+// dalla coda: serve per seguire le issue che ne sono uscite.
+// Le chiavi che non esistono più (issue cancellate o spostate) fanno fallire
+// la JQL: si tolgono e si riprova, restituendole in `missingKeys`
+export async function searchKeysUpdatedSince(
+  keys: string[],
+  since: Date,
+): Promise<{ issues: JiraIssue[]; missingKeys: string[] }> {
+  const issues: JiraIssue[] = [];
+  const missingKeys: string[] = [];
+  const updated = `updated >= "${toJqlDate(since)}"`;
+
+  for (let i = 0; i < keys.length; i += KEYS_PER_QUERY) {
+    let chunk = keys.slice(i, i + KEYS_PER_QUERY);
+    for (let attempt = 0; chunk.length > 0; attempt++) {
+      try {
+        issues.push(
+          ...(await search(`key in (${chunk.join(', ')}) AND ${updated}`)),
+        );
+        break;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const missing = new Set(
+          [...message.matchAll(/'([A-Z][A-Z0-9_]*-\d+)'/gi)].map((m) =>
+            m[1].toUpperCase(),
+          ),
+        );
+        const remaining = chunk.filter((k) => !missing.has(k.toUpperCase()));
+        if (attempt > 0 || remaining.length === chunk.length) throw err;
+        missingKeys.push(...chunk.filter((k) => missing.has(k.toUpperCase())));
+        chunk = remaining;
+      }
+    }
+  }
+  return { issues, missingKeys };
+}
+
+async function search(fullJql: string): Promise<JiraIssue[]> {
   const issues: JiraIssue[] = [];
   let nextPageToken: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {

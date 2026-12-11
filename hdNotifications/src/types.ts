@@ -13,6 +13,8 @@ export interface HdApi {
   pollNow: () => Promise<void>;
   markRead: (issueKey: string) => Promise<void>;
   openInJira: (issueKey: string) => Promise<void>;
+  // Badge dei non letti sull'icona (image: PNG data URL, null = nessun badge)
+  setBadge: (count: number, image: string | null) => void;
   // Le sottoscrizioni restituiscono la funzione per annullarle
   onPollState: (callback: (state: PollState) => void) => () => void;
   onSelectIssue: (callback: (issueKey: string) => void) => () => void;
@@ -109,11 +111,25 @@ export const DEFAULT_SETTINGS: Settings = {
 
 // --- Stato del polling (main → renderer) ---
 
+// Modifica a un campo dell'issue rilevata confrontando due polling
+export type IssueChangeField = 'status' | 'assignee' | 'priority';
+
+export interface IssueChange {
+  field: IssueChangeField;
+  from: string | null; // null = vuoto (es. non assegnato)
+  to: string | null;
+  at: string; // fields.updated dell'issue quando è stata rilevata
+}
+
 export interface PollItem {
   issue: JiraIssue;
   tableLabels: string[]; // tabelle in cui compare l'issue
   newIssue: boolean; // creata dopo l'avvio del monitoraggio
   newCommentIds: string[]; // commenti arrivati dopo l'avvio del monitoraggio
+  changes: IssueChange[]; // modifiche rilevate, più vecchie prima
+  // Non rientra più nella JQL di nessuna delle sue tabelle (es. presa in
+  // carico): resta in lista e continua a essere aggiornata
+  outOfQueue: boolean;
   unread: boolean; // novità non ancora aperte dall'utente
 }
 

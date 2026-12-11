@@ -5,15 +5,27 @@
 // - il primo giro è la "baseline": carica le issue aggiornate nelle ultime
 //   24 ore per popolare la lista, senza notificare nulla;
 // - i giri successivi chiedono le issue con updated >= ultimo polling e
-//   notificano i task/commenti con created > ultimo polling.
+//   notificano i task/commenti con created > ultimo polling;
+// - le issue già in lista che la JQL non restituisce più (es. prese in carico
+//   e quindi uscite dalla coda) si cercano per chiave, per aggiornarle e
+//   marcarle "fuori coda" (senza notifiche).
+// Cambi di stato, assegnatario e priorità si rilevano confrontando l'issue
+// con la versione del polling precedente.
 // La JQL lavora al minuto, quindi si chiede un minuto in più (anche per
 // tollerare differenze di orologio con Jira) e i duplicati si scartano con
 // gli id già notificati.
 import { BrowserWindow, Notification } from 'electron';
 import { adfToText } from './adf';
-import { getMyself, resolveJql, searchUpdatedSince } from './jira';
+import {
+  getMyself,
+  resolveJql,
+  searchKeysUpdatedSince,
+  searchUpdatedSince,
+} from './jira';
 import { loadSettings } from './settings';
 import type {
+  IssueChange,
+  IssueChangeField,
   JiraComment,
   JiraIssue,
   JiraTable,
@@ -26,6 +38,7 @@ const BASELINE_MS = 24 * 60 * 60 * 1000;
 const OVERLAP_MS = 60 * 1000;
 const JQL_CACHE_MS = 10 * 60 * 1000;
 const MAX_ITEMS = 300;
+const MAX_CHANGES = 20; // modifiche conservate per issue
 // Oltre questa soglia si mostra un'unica notifica riassuntiva
 const MAX_SINGLE_NOTIFICATIONS = 3;
 
@@ -36,6 +49,7 @@ interface TableRuntime {
   lastPollAt: Date | null;
   error: string | null;
   issueKeys: Set<string>;
+  leftKeys: Set<string>; // issue uscite dalla JQL della tabella
 }
 
 type PollEvent =
@@ -63,12 +77,15 @@ function tableName(table: JiraTable): string {
 // ---------- Stato verso il renderer ----------
 
 export function getPollState(): PollState {
-  const list = [...items.entries()].map(([key, item]) => ({
-    ...item,
-    tableLabels: [...runtimes.values()]
-      .filter((rt) => rt.issueKeys.has(key))
-      .map((rt) => tableName(rt.table)),
-  }));
+  const list = [...items.entries()].map(([key, item]) => {
+    const tables = [...runtimes.values()].filter((rt) => rt.issueKeys.has(key));
+    return {
+      ...item,
+      tableLabels: tables.map((rt) => tableName(rt.table)),
+      outOfQueue:
+        tables.length > 0 && tables.every((rt) => rt.leftKeys.has(key)),
+    };
+  });
   list.sort(
     (a, b) =>
       Date.parse(b.issue.fields.updated) - Date.parse(a.issue.fields.updated),
@@ -127,21 +144,25 @@ function syncTables(settings: Settings) {
         lastPollAt: null,
         error: null,
         issueKeys: new Set(),
+        leftKeys: new Set(),
       });
     } else {
       rt.table = table; // etichetta aggiornata
     }
   }
 
-  // Rimuove le issue che non appartengono più a nessuna tabella
+  pruneItems();
+  intervalMs = settings.pollIntervalSeconds * 1000;
+}
+
+// Rimuove le issue che non appartengono più a nessuna tabella
+function pruneItems() {
   for (const key of items.keys()) {
     const stillTracked = [...runtimes.values()].some((rt) =>
       rt.issueKeys.has(key),
     );
     if (!stillTracked) items.delete(key);
   }
-
-  intervalMs = settings.pollIntervalSeconds * 1000;
 }
 
 // ---------- Polling ----------
@@ -154,13 +175,48 @@ async function getJql(rt: TableRuntime): Promise<string> {
   return rt.jql;
 }
 
+function fieldValue(issue: JiraIssue, field: IssueChangeField): string | null {
+  const f = issue.fields;
+  switch (field) {
+    case 'status':
+      return f.status.name;
+    case 'assignee':
+      return f.assignee?.displayName ?? null;
+    case 'priority':
+      return f.priority?.name ?? null;
+  }
+}
+
+function fieldId(issue: JiraIssue, field: IssueChangeField): string | null {
+  return field === 'assignee'
+    ? (issue.fields.assignee?.accountId ?? null)
+    : fieldValue(issue, field);
+}
+
+const TRACKED_FIELDS: IssueChangeField[] = ['status', 'assignee', 'priority'];
+
+function diffIssue(prev: JiraIssue, next: JiraIssue): IssueChange[] {
+  return TRACKED_FIELDS.filter(
+    (field) => fieldId(prev, field) !== fieldId(next, field),
+  ).map((field) => ({
+    field,
+    from: fieldValue(prev, field),
+    to: fieldValue(next, field),
+    at: next.fields.updated,
+  }));
+}
+
+// mode: 'baseline' = primo giro (nessuna novità), 'queue' = restituita dalla
+// JQL della tabella, 'left' = uscita dalla JQL (solo aggiornamento campi)
 function processIssue(
   issue: JiraIssue,
   rt: TableRuntime,
   since: Date,
-  baseline: boolean,
+  mode: 'baseline' | 'queue' | 'left',
 ): PollEvent | null {
   rt.issueKeys.add(issue.key);
+  if (mode === 'left') rt.leftKeys.add(issue.key);
+  else rt.leftKeys.delete(issue.key);
   const f = issue.fields;
   const isAfterSince = (iso: string) => Date.parse(iso) > since.getTime();
 
@@ -171,13 +227,24 @@ function processIssue(
       tableLabels: [],
       newIssue: false,
       newCommentIds: [],
+      changes: [],
+      outOfQueue: false,
       unread: false,
     };
     items.set(issue.key, item);
+  } else if (Date.parse(f.updated) < Date.parse(item.issue.fields.updated)) {
+    // Versione più vecchia di quella già nota (stessa issue in più tabelle)
+    return null;
+  } else if (mode !== 'baseline') {
+    const changes = diffIssue(item.issue, issue);
+    if (changes.length > 0) {
+      item.changes = [...item.changes, ...changes].slice(-MAX_CHANGES);
+      item.unread = true;
+    }
   }
   item.issue = issue;
 
-  if (baseline) return null;
+  if (mode !== 'queue') return null;
 
   const isNewIssue =
     !notifiedIssues.has(issue.key) &&
@@ -228,9 +295,15 @@ async function pollTable(rt: TableRuntime): Promise<PollEvent[]> {
 
     const events: PollEvent[] = [];
     for (const issue of issues) {
-      const event = processIssue(issue, rt, since, baseline);
+      const event = processIssue(
+        issue,
+        rt,
+        since,
+        baseline ? 'baseline' : 'queue',
+      );
       if (event) events.push(event);
     }
+    if (!baseline) await refreshLeftIssues(rt, issues, since);
     rt.lastPollAt = pollStart;
     rt.error = null;
     console.log(
@@ -245,6 +318,35 @@ async function pollTable(rt: TableRuntime): Promise<PollEvent[]> {
   }
 }
 
+// Le issue della tabella che la JQL non ha restituito sono uscite dalla coda
+// oppure non sono cambiate: quelle aggiornate da `since` sono uscite
+async function refreshLeftIssues(
+  rt: TableRuntime,
+  queueIssues: JiraIssue[],
+  since: Date,
+) {
+  const returned = new Set(queueIssues.map((i) => i.key));
+  const keys = [...rt.issueKeys].filter((k) => !returned.has(k));
+  if (keys.length === 0) return;
+
+  try {
+    const { issues, missingKeys } = await searchKeysUpdatedSince(keys, since);
+    if (runtimes.get(rt.table.id) !== rt) return;
+    for (const issue of issues) processIssue(issue, rt, since, 'left');
+    for (const key of missingKeys) {
+      rt.issueKeys.delete(key);
+      rt.leftKeys.delete(key);
+    }
+    if (missingKeys.length > 0) pruneItems();
+  } catch (err) {
+    // Non blocca il polling della coda: si riprova al giro successivo
+    console.error(
+      `Aggiornamento issue uscite da "${tableName(rt.table)}" fallito:`,
+      err,
+    );
+  }
+}
+
 function trimItems() {
   if (items.size <= MAX_ITEMS) return;
   const oldest = [...items.values()]
@@ -255,7 +357,10 @@ function trimItems() {
     .slice(0, items.size - MAX_ITEMS);
   for (const item of oldest) {
     items.delete(item.issue.key);
-    for (const rt of runtimes.values()) rt.issueKeys.delete(item.issue.key);
+    for (const rt of runtimes.values()) {
+      rt.issueKeys.delete(item.issue.key);
+      rt.leftKeys.delete(item.issue.key);
+    }
   }
 }
 

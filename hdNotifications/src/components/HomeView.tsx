@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { adfToText } from '../adf';
-import type { PollItem, PollState } from '../types';
+import type { IssueChange, PollItem, PollState } from '../types';
 
 interface Props {
   state: PollState | null;
@@ -32,8 +32,8 @@ const FILTERS: {
   {
     id: 'updated',
     label: 'Aggiornati',
-    match: (i) => i.newCommentIds.length > 0,
-    empty: "Nessun nuovo commento dall'avvio del monitoraggio.",
+    match: (i) => i.newCommentIds.length > 0 || i.changes.length > 0,
+    empty: "Nessun aggiornamento dall'avvio del monitoraggio.",
   },
   {
     id: 'unread',
@@ -42,6 +42,16 @@ const FILTERS: {
     empty: 'Nessun elemento da leggere.',
   },
 ];
+
+const CHANGE_LABELS: Record<IssueChange['field'], string> = {
+  status: 'Stato',
+  assignee: 'Assegnatario',
+  priority: 'Priorità',
+};
+
+function changeValue(change: IssueChange, value: string | null): string {
+  return value ?? (change.field === 'assignee' ? 'Non assegnato' : '—');
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('it-IT', {
@@ -198,6 +208,22 @@ function IssueListItem({
           {f.status.name}
         </span>
         {item.newIssue && <span className="tag tag-new">Nuovo</span>}
+        {item.outOfQueue && (
+          <span
+            className="tag tag-left"
+            title="Non rientra più nella coda (es. preso in carico)"
+          >
+            Fuori coda
+          </span>
+        )}
+        {item.changes.length > 0 && (
+          <span
+            className="tag tag-change"
+            title={`${item.changes.length} modifiche rilevate`}
+          >
+            ✎ {item.changes.length}
+          </span>
+        )}
         {item.newCommentIds.length > 0 && (
           <span className="tag tag-comment">
             +{item.newCommentIds.length} 💬
@@ -234,6 +260,12 @@ function IssueDetail({ item }: { item: PollItem }) {
         </button>
       </div>
       <h2>{f.summary}</h2>
+      {item.outOfQueue && (
+        <p className="detail-left">
+          Questo task non rientra più nella coda monitorata (es. è stato preso
+          in carico): resta qui e continua a essere aggiornato.
+        </p>
+      )}
 
       <dl className="detail-fields">
         <dt>Stato</dt>
@@ -253,6 +285,21 @@ function IssueDetail({ item }: { item: PollItem }) {
         <dt>Aggiornato</dt>
         <dd>{formatDate(f.updated)}</dd>
       </dl>
+
+      {item.changes.length > 0 && (
+        <>
+          <h3>Modifiche rilevate</h3>
+          <ul className="changes">
+            {[...item.changes].reverse().map((c, i) => (
+              <li key={`${c.at}-${c.field}-${i}`}>
+                <span className="change-date">{formatDate(c.at)}</span>
+                <strong>{CHANGE_LABELS[c.field]}</strong>:{' '}
+                {changeValue(c, c.from)} → {changeValue(c, c.to)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <h3>Commenti ({f.comment.total})</h3>
       {comments.length === 0 ? (

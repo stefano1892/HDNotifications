@@ -12,6 +12,7 @@ const api: HdApi = {
   pollNow: () => ipcRenderer.invoke('poll:now'),
   markRead: (issueKey) => ipcRenderer.invoke('poll:markRead', issueKey),
   openInJira: (issueKey) => ipcRenderer.invoke('jira:openIssue', issueKey),
+  setBadge: (count, image) => ipcRenderer.send('app:setBadge', count, image),
   onPollState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: PollState) =>
       callback(state);

@@ -17,12 +17,13 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 - `src/credentials.ts` — credenziali Jira: `credentials.json` (token cifrato con `safeStorage`) con fallback su `key.env`
 - `src/expiry.ts` — calcolo giorni alla scadenza del token (usato da main e renderer)
 - `src/expiryReminder.ts` — notifica nativa di scadenza token (max 1/giorno, controllo ogni 6h)
+- `src/badge.ts` — disegna su canvas (renderer) il badge dei non letti per l'icona sulla barra delle applicazioni
 - `src/adf.ts` — estrazione testo dal formato ADF (usato da main e renderer)
 - `src/types.ts` — tipi condivisi (Jira, Settings, PollState, `HdApi`) e costanti (`POLL_INTERVAL_OPTIONS`, `DEFAULT_SETTINGS`)
 - `src/preload.ts` — espone `window.api` (`HdApi`) al renderer via `contextBridge`
 - `src/renderer.tsx`, `src/App.tsx` — UI React; `src/components/`:
   - `Sidebar.tsx` — navigazione Home / Backoffice + stato connessione Jira
-  - `HomeView.tsx` — 1/4 lista risultati del polling (filtro Tutti / Nuovi / Aggiornati = nuovi commenti / Non letti, stato solo locale), 3/4 dettaglio issue
+  - `HomeView.tsx` — 1/4 lista risultati del polling (filtro Tutti / Nuovi / Aggiornati = nuovi commenti o modifiche / Non letti, stato solo locale; tag "Fuori coda" e "✎ N"), 3/4 dettaglio issue con storico modifiche
   - `BackofficeView.tsx` — lista tabelle Jira (etichetta, toggle, modifica, elimina) + select intervallo
   - `CredentialsSection.tsx` — sezione "Connessione Jira" del Backoffice (URL, email, token, scadenza)
 - `src/mock/jira-poll-response.json` — mock di una risposta Jira (non più usato dall'app)
@@ -51,6 +52,7 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 ## IPC (main ↔ renderer)
 
 - invoke: `jira:getMyself`, `settings:get`, `settings:save`, `credentials:get`, `credentials:save`, `poll:getState`, `poll:now`, `poll:markRead`, `jira:openIssue`
+- send (renderer → main): `app:setBadge` (count, PNG data URL) → `setOverlayIcon` su Windows, `app.setBadgeCount` altrove
 - eventi main → renderer: `poll:state` (stato completo a ogni cambiamento), `poll:select` (click su notifica → apre l'issue), `app:showBackoffice` (click sul promemoria di scadenza)
 
 ## Logica di polling Jira
@@ -68,6 +70,8 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
   - `fields.created > since` → **nuovo task** (assorbe i suoi commenti in un'unica notifica)
   - altrimenti i commenti con `created > since` → **nuovi commenti**
   - task/commenti dell'utente corrente (accountId da `/myself`) sono ignorati
+  - stato, assegnatario e priorità confrontati con la versione precedente → `changes` (max 20 per issue), l'issue diventa non letta ma **senza notifica nativa**; l'autore della modifica non è noto, quindi anche le proprie modifiche contano
+- **Issue uscite dalla coda** (es. prese in carico): dopo la ricerca, le issue della tabella non restituite si cercano per chiave (`searchKeysUpdatedSince`, `key in (...) AND updated >= since`, blocchi da 50; le chiavi inesistenti vengono tolte dalla JQL e scartate). Quelle trovate si aggiornano e finiscono in `leftKeys`: `outOfQueue` se fuori da tutte le loro tabelle, solo aggiornamento campi, niente notifiche di task/commenti. Se tornano nella JQL tornano normali.
 - Più di 3 eventi nello stesso giro → una notifica riassuntiva.
 - Il giro successivo è schedulato con `setTimeout` a fine giro (niente sovrapposizioni); `pollNow` durante un giro in corso ne accoda un altro.
 - Lo stato (letti/non letti, ultimo polling) è solo in memoria: al riavvio si riparte dalla baseline.
