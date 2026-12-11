@@ -23,6 +23,13 @@ const api: HdApi = {
     ipcRenderer.on('poll:select', listener);
     return () => ipcRenderer.removeListener('poll:select', listener);
   },
+  getCredentials: () => ipcRenderer.invoke('credentials:get'),
+  saveCredentials: (input) => ipcRenderer.invoke('credentials:save', input),
+  onShowBackoffice: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('app:showBackoffice', listener);
+    return () => ipcRenderer.removeListener('app:showBackoffice', listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

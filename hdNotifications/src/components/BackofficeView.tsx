@@ -1,11 +1,21 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { POLL_INTERVAL_OPTIONS } from '../types';
-import type { JiraTable, PollIntervalSeconds, Settings } from '../types';
+import type {
+  CredentialsForm,
+  CredentialsSaveResult,
+  CredentialsStatus,
+  JiraTable,
+  PollIntervalSeconds,
+  Settings,
+} from '../types';
+import CredentialsSection from './CredentialsSection';
 
 interface Props {
   settings: Settings;
   onSave: (settings: Settings) => Promise<void>;
+  credentials: CredentialsStatus | null;
+  onSaveCredentials: (input: CredentialsForm) => Promise<CredentialsSaveResult>;
 }
 
 type SaveState =
@@ -40,7 +50,12 @@ function validateUrl(
   return duplicate ? 'URL già presente nella lista' : null;
 }
 
-export default function BackofficeView({ settings, onSave }: Props) {
+export default function BackofficeView({
+  settings,
+  onSave,
+  credentials,
+  onSaveCredentials,
+}: Props) {
   const [tables, setTables] = useState<JiraTable[]>(settings.tables);
   const [interval, setIntervalValue] = useState<PollIntervalSeconds>(
     settings.pollIntervalSeconds,
@@ -165,6 +180,10 @@ export default function BackofficeView({ settings, onSave }: Props) {
           <span className="field-hint">Modifiche non salvate</span>
         )}
       </div>
+
+      {credentials && (
+        <CredentialsSection status={credentials} onSave={onSaveCredentials} />
+      )}
     </div>
   );
 }

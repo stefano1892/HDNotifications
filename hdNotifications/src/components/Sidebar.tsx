@@ -7,6 +7,7 @@ interface Props {
   onChange: (view: View) => void;
   user: JiraUser | null;
   userError: string | null;
+  expiryWarning: string | null;
 }
 
 const items: { view: View; label: string; icon: string }[] = [
@@ -14,7 +15,13 @@ const items: { view: View; label: string; icon: string }[] = [
   { view: 'backoffice', label: 'Backoffice', icon: '⚙️' },
 ];
 
-export default function Sidebar({ view, onChange, user, userError }: Props) {
+export default function Sidebar({
+  view,
+  onChange,
+  user,
+  userError,
+  expiryWarning,
+}: Props) {
   return (
     <nav className="sidebar">
       <div className="sidebar-title">HD Notifications</div>
@@ -33,6 +40,17 @@ export default function Sidebar({ view, onChange, user, userError }: Props) {
           </li>
         ))}
       </ul>
+
+      {expiryWarning && (
+        <button
+          type="button"
+          className="sidebar-warning"
+          onClick={() => onChange('backoffice')}
+          title="Aggiorna il token nel Backoffice"
+        >
+          ⚠️ {expiryWarning}
+        </button>
+      )}
 
       <div className="sidebar-footer">
         {userError ? (

@@ -16,6 +16,32 @@ export interface HdApi {
   // Le sottoscrizioni restituiscono la funzione per annullarle
   onPollState: (callback: (state: PollState) => void) => () => void;
   onSelectIssue: (callback: (issueKey: string) => void) => () => void;
+  getCredentials: () => Promise<CredentialsStatus>;
+  // Verifica le credenziali su Jira e, se valide, le salva
+  saveCredentials: (input: CredentialsForm) => Promise<CredentialsSaveResult>;
+  // Click sul promemoria di scadenza → apre il Backoffice
+  onShowBackoffice: (callback: () => void) => () => void;
+}
+
+// --- Credenziali Jira (il token non arriva mai al renderer) ---
+
+export interface CredentialsStatus {
+  source: 'saved' | 'env' | 'none'; // Backoffice, key.env o nessuna
+  baseUrl: string;
+  email: string;
+  expiresOn: string | null; // YYYY-MM-DD
+}
+
+export interface CredentialsForm {
+  baseUrl: string;
+  email: string;
+  token: string; // vuoto = mantieni il token attuale
+  expiresOn: string | null;
+}
+
+export interface CredentialsSaveResult {
+  status: CredentialsStatus;
+  user: JiraUser;
 }
 
 // --- Jira issue (sottoinsieme dei campi richiesti dal polling) ---

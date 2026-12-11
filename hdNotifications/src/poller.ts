@@ -304,6 +304,25 @@ export async function restartPolling(): Promise<void> {
   await pollNow();
 }
 
+// Dopo il cambio di credenziali. Se cambia account (URL o email) lo stato
+// precedente non vale più: si riparte dalla baseline
+export async function resetForNewCredentials(
+  accountChanged: boolean,
+): Promise<void> {
+  myAccountId = null;
+  if (accountChanged) {
+    runtimes.clear();
+    items.clear();
+    notifiedIssues.clear();
+    notifiedComments.clear();
+    lastPollAt = null;
+  } else {
+    // Riprova subito le tabelle in errore (es. per token scaduto)
+    for (const rt of runtimes.values()) rt.jql = null;
+  }
+  await restartPolling();
+}
+
 // ---------- Notifiche native ----------
 
 function truncate(text: string, max = 180): string {

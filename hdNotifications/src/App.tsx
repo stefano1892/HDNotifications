@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { JiraUser, PollState, Settings } from './types';
+import { expiryWarning } from './expiry';
+import type {
+  CredentialsForm,
+  CredentialsStatus,
+  JiraUser,
+  PollState,
+  Settings,
+} from './types';
 import Sidebar from './components/Sidebar';
 import type { View } from './components/Sidebar';
 import HomeView from './components/HomeView';
@@ -14,6 +21,22 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [pollState, setPollState] = useState<PollState | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<CredentialsStatus | null>(
+    null,
+  );
+
+  useEffect(() => {
+    void window.api.getCredentials().then(setCredentials);
+    return window.api.onShowBackoffice(() => setView('backoffice'));
+  }, []);
+
+  async function handleSaveCredentials(input: CredentialsForm) {
+    const result = await window.api.saveCredentials(input);
+    setCredentials(result.status);
+    setUser(result.user);
+    setError(null);
+    return result;
+  }
 
   // Stato del polling: lettura iniziale + aggiornamenti spinti dal main
   useEffect(() => {
@@ -62,7 +85,13 @@ export default function App() {
 
   return (
     <div className="layout">
-      <Sidebar view={view} onChange={setView} user={user} userError={error} />
+      <Sidebar
+        view={view}
+        onChange={setView}
+        user={user}
+        userError={error}
+        expiryWarning={expiryWarning(credentials?.expiresOn ?? null)}
+      />
       <main className="content">
         {view === 'home' ? (
           <HomeView
@@ -72,7 +101,12 @@ export default function App() {
             onRefresh={() => void window.api.pollNow()}
           />
         ) : settings ? (
-          <BackofficeView settings={settings} onSave={handleSaveSettings} />
+          <BackofficeView
+            settings={settings}
+            onSave={handleSaveSettings}
+            credentials={credentials}
+            onSaveCredentials={handleSaveCredentials}
+          />
         ) : (
           <p className="empty">
             {settingsError

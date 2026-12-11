@@ -1,8 +1,22 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import {
+  getCredentialsStatus,
+  getJiraConfig,
+  loadCredentials,
+  parseCredentialsInput,
+  saveCredentials,
+} from './credentials';
+import { resetExpiryReminder, startExpiryReminder } from './expiryReminder';
 import { getBaseUrl, getMyself } from './jira';
-import { getPollState, markRead, pollNow, restartPolling } from './poller';
+import {
+  getPollState,
+  markRead,
+  pollNow,
+  resetForNewCredentials,
+  restartPolling,
+} from './poller';
 import { loadSettings, saveSettings } from './settings';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -10,11 +24,12 @@ if (started) {
   app.quit();
 }
 
-// Carica JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN da key.env (solo sviluppo)
+// Carica JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN da key.env (solo sviluppo):
+// usate solo se non ci sono credenziali salvate dal Backoffice
 try {
   process.loadEnvFile(path.join(app.getAppPath(), 'key.env'));
 } catch {
-  console.error('key.env non trovato');
+  console.log('key.env non trovato');
 }
 
 // Su Windows le notifiche native richiedono un AppUserModelId: in sviluppo
@@ -52,7 +67,28 @@ const createWindow = () => {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(async () => {
+  await loadCredentials();
+
   ipcMain.handle('jira:getMyself', () => getMyself());
+  ipcMain.handle('credentials:get', () => getCredentialsStatus());
+  ipcMain.handle('credentials:save', async (_event, raw: unknown) => {
+    const input = parseCredentialsInput(raw);
+    const previous = getJiraConfig();
+    const token = input.token || previous?.token;
+    if (!token) throw new Error('Inserisci il token API');
+
+    const config = { baseUrl: input.baseUrl, email: input.email, token };
+    // Si salva solo se Jira accetta le nuove credenziali
+    const user = await getMyself(config);
+    await saveCredentials({ ...config, expiresOn: input.expiresOn });
+
+    const accountChanged =
+      previous?.baseUrl !== config.baseUrl ||
+      previous.email.toLowerCase() !== config.email.toLowerCase();
+    void resetForNewCredentials(accountChanged);
+    resetExpiryReminder();
+    return { status: getCredentialsStatus(), user };
+  });
   ipcMain.handle('settings:get', () => loadSettings());
   ipcMain.handle('settings:save', async (_event, settings: unknown) => {
     const saved = await saveSettings(settings);
@@ -77,6 +113,7 @@ app.whenReady().then(async () => {
 
   createWindow();
   void restartPolling();
+  startExpiryReminder();
 
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.

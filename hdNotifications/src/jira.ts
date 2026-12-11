@@ -1,5 +1,7 @@
 // importo net perché passa dal proxy aziendale
 import { app, net } from 'electron';
+import { getJiraConfig } from './credentials';
+import type { JiraConfig } from './credentials';
 import type { JiraIssue, JiraUser } from './types';
 
 // Campi richiesti a Jira per ogni issue del polling
@@ -18,16 +20,14 @@ const ISSUE_FIELDS = [
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
-function getConfig() {
-  const baseUrl = process.env.JIRA_BASE_URL?.replace(/\/+$/, '');
-  const email = process.env.JIRA_EMAIL;
-  const token = process.env.JIRA_API_TOKEN;
-
-  if (!baseUrl || !email || !token) {
-    throw new Error('Mancano JIRA_BASE_URL o JIRA_EMAIL o JIRA_API_TOKEN');
+function getConfig(): JiraConfig {
+  const config = getJiraConfig();
+  if (!config) {
+    throw new Error(
+      'Credenziali Jira non configurate: inseriscile nel Backoffice',
+    );
   }
-
-  return { baseUrl, email, token };
+  return config;
 }
 
 function authHeader(email: string, token: string) {
@@ -42,8 +42,9 @@ export function getBaseUrl(): string {
 async function jiraRequest<T>(
   apiPath: string,
   init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  config: JiraConfig = getConfig(),
 ): Promise<T> {
-  const { baseUrl, email, token } = getConfig();
+  const { baseUrl, email, token } = config;
 
   const response = await net.fetch(`${baseUrl}${apiPath}`, {
     method: init.method ?? 'GET',
@@ -75,6 +76,11 @@ async function jiraRequest<T>(
     } catch {
       // body non JSON: ci si accontenta dello status
     }
+    if (response.status === 401) {
+      detail = [detail, 'credenziali non valide o token scaduto']
+        .filter(Boolean)
+        .join('; ');
+    }
     throw new Error(
       `Jira ha risposto ${response.status} ${response.statusText}` +
         (detail ? `: ${detail}` : ''),
@@ -84,8 +90,9 @@ async function jiraRequest<T>(
   return (await response.json()) as T;
 }
 
-export function getMyself(): Promise<JiraUser> {
-  return jiraRequest<JiraUser>('/rest/api/3/myself');
+// config: credenziali da verificare (default: quelle in uso)
+export function getMyself(config?: JiraConfig): Promise<JiraUser> {
+  return jiraRequest<JiraUser>('/rest/api/3/myself', {}, config);
 }
 
 // Ricava la JQL corrispondente all'URL di una tabella Jira:

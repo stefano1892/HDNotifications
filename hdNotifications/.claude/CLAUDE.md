@@ -14,6 +14,9 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 - `src/poller.ts` — logica di polling, stato delle issue, notifiche native
 - `src/jira.ts` — client REST Jira (`net.fetch`), risoluzione URL → JQL, ricerca paginata
 - `src/settings.ts` — lettura/scrittura/validazione di `settings.json`
+- `src/credentials.ts` — credenziali Jira: `credentials.json` (token cifrato con `safeStorage`) con fallback su `key.env`
+- `src/expiry.ts` — calcolo giorni alla scadenza del token (usato da main e renderer)
+- `src/expiryReminder.ts` — notifica nativa di scadenza token (max 1/giorno, controllo ogni 6h)
 - `src/adf.ts` — estrazione testo dal formato ADF (usato da main e renderer)
 - `src/types.ts` — tipi condivisi (Jira, Settings, PollState, `HdApi`) e costanti (`POLL_INTERVAL_OPTIONS`, `DEFAULT_SETTINGS`)
 - `src/preload.ts` — espone `window.api` (`HdApi`) al renderer via `contextBridge`
@@ -21,6 +24,7 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
   - `Sidebar.tsx` — navigazione Home / Backoffice + stato connessione Jira
   - `HomeView.tsx` — 1/4 lista risultati del polling, 3/4 dettaglio issue
   - `BackofficeView.tsx` — lista tabelle Jira (etichetta, toggle, modifica, elimina) + select intervallo
+  - `CredentialsSection.tsx` — sezione "Connessione Jira" del Backoffice (URL, email, token, scadenza)
 - `src/mock/jira-poll-response.json` — mock di una risposta Jira (non più usato dall'app)
 - `forge.config.mts`, `vite.*.config.mts` — build/packaging
 
@@ -33,7 +37,12 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 
 ## Configurazione
 
-- Credenziali in `key.env` (solo sviluppo, caricato in `main.ts`): `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`.
+- Credenziali Jira (`getJiraConfig` in `credentials.ts`):
+  - salvate dal Backoffice in `%APPDATA%\hdnotifications\credentials.json`: `{ baseUrl, email, tokenEncrypted, expiresOn }`, token cifrato con `safeStorage` (DPAPI, legato all'utente Windows); hanno la precedenza;
+  - altrimenti `key.env` (caricato in `main.ts`): `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`.
+  - Il token non arriva mai al renderer (solo `CredentialsStatus`). Il salvataggio verifica prima le credenziali con `/myself`; token vuoto = mantieni quello attuale.
+  - Dopo il salvataggio `resetForNewCredentials`: se cambiano URL o email lo stato del polling riparte dalla baseline.
+  - Scadenza (`expiresOn`, facoltativa): da 14 giorni prima avviso in sidebar + notifica nativa (click → Backoffice).
 - Impostazioni utente in `%APPDATA%\hdnotifications\settings.json`, gestite solo dal main (scrittura atomica tmp + rename, validazione in `sanitize`):
   - `tables: { id, label, url, enabled }[]` — il vecchio formato `jiraUrls: string[]` viene migrato automaticamente
   - `pollIntervalSeconds`: 10 | 30 | 60
@@ -41,12 +50,12 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 
 ## IPC (main ↔ renderer)
 
-- invoke: `jira:getMyself`, `settings:get`, `settings:save`, `poll:getState`, `poll:now`, `poll:markRead`, `jira:openIssue`
-- eventi main → renderer: `poll:state` (stato completo a ogni cambiamento), `poll:select` (click su notifica → apre l'issue)
+- invoke: `jira:getMyself`, `settings:get`, `settings:save`, `credentials:get`, `credentials:save`, `poll:getState`, `poll:now`, `poll:markRead`, `jira:openIssue`
+- eventi main → renderer: `poll:state` (stato completo a ogni cambiamento), `poll:select` (click su notifica → apre l'issue), `app:showBackoffice` (click sul promemoria di scadenza)
 
 ## Logica di polling Jira
 
-- **URL → JQL** (`resolveJql`, cache 10 min), l'host deve coincidere con `JIRA_BASE_URL`:
+- **URL → JQL** (`resolveJql`, cache 10 min), l'host deve coincidere con l'URL Jira configurato:
   - coda Service Desk `.../projects/KEY/queues/custom/ID` → `GET /rest/servicedeskapi/servicedesk/projectKey:KEY/queue/ID` (campo `jql`)
   - `?filter=ID` → `GET /rest/api/3/filter/ID`; `?jql=...` → usata così com'è
   - `.../projects/KEY` o `.../browse/KEY` → `project = "KEY"`
