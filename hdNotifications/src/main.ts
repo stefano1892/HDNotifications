@@ -1,10 +1,18 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import { getMyself } from './jira';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
   app.quit();
+}
+
+// Carica JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN da key.env (solo sviluppo)
+try {
+  process.loadEnvFile(path.join(app.getAppPath(), 'key.env'));
+} catch {
+  console.error('key.env non trovato');
 }
 
 const createWindow = () => {
@@ -33,8 +41,18 @@ const createWindow = () => {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+
+  ipcMain.handle('jira:getMyself', () => getMyself());
+
   createWindow();
+
+  try {
+    const me = await getMyself();
+    console.log('Connesso a Jira come:', me.displayName, me.accountId);
+  } catch (err) {
+    console.error('Errore Jira:', err);
+  }
 
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
