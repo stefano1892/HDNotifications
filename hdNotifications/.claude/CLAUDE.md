@@ -1,6 +1,6 @@
 # HDNotifications
 
-App desktop Electron che fa polling su Jira (progetto Help Desk) e notifica l'utente di **nuovi task** e **nuovi commenti** su task esistenti.
+App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica l'utente di **nuovi task** e **nuovi commenti** su task esistenti.
 
 ## Stack
 
@@ -10,10 +10,18 @@ App desktop Electron che fa polling su Jira (progetto Help Desk) e notifica l'ut
 
 ## Struttura
 
-- `src/main.ts` — main process (creazione finestra; qui andranno polling e notifiche native)
-- `src/preload.ts` — preload, ponte main ↔ renderer (`contextBridge`), al momento vuoto
-- `src/renderer.tsx`, `src/App.tsx` — UI React
-- `src/mock/jira-poll-response.json` — mock della risposta Jira usata durante lo sviluppo
+- `src/main.ts` — main process: finestra, handler IPC, AppUserModelId (necessario per le notifiche su Windows), avvio del polling
+- `src/poller.ts` — logica di polling, stato delle issue, notifiche native
+- `src/jira.ts` — client REST Jira (`net.fetch`), risoluzione URL → JQL, ricerca paginata
+- `src/settings.ts` — lettura/scrittura/validazione di `settings.json`
+- `src/adf.ts` — estrazione testo dal formato ADF (usato da main e renderer)
+- `src/types.ts` — tipi condivisi (Jira, Settings, PollState, `HdApi`) e costanti (`POLL_INTERVAL_OPTIONS`, `DEFAULT_SETTINGS`)
+- `src/preload.ts` — espone `window.api` (`HdApi`) al renderer via `contextBridge`
+- `src/renderer.tsx`, `src/App.tsx` — UI React; `src/components/`:
+  - `Sidebar.tsx` — navigazione Home / Backoffice + stato connessione Jira
+  - `HomeView.tsx` — 1/4 lista risultati del polling, 3/4 dettaglio issue
+  - `BackofficeView.tsx` — lista tabelle Jira (etichetta, toggle, modifica, elimina) + select intervallo
+- `src/mock/jira-poll-response.json` — mock di una risposta Jira (non più usato dall'app)
 - `forge.config.mts`, `vite.*.config.mts` — build/packaging
 
 ## Comandi
@@ -23,21 +31,46 @@ App desktop Electron che fa polling su Jira (progetto Help Desk) e notifica l'ut
 - `npm run lint` / `npm run lint:fix`
 - `npm run make` — genera i pacchetti distribuibili
 
+## Configurazione
+
+- Credenziali in `key.env` (solo sviluppo, caricato in `main.ts`): `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`.
+- Impostazioni utente in `%APPDATA%\hdnotifications\settings.json`, gestite solo dal main (scrittura atomica tmp + rename, validazione in `sanitize`):
+  - `tables: { id, label, url, enabled }[]` — il vecchio formato `jiraUrls: string[]` viene migrato automaticamente
+  - `pollIntervalSeconds`: 10 | 30 | 60
+- Il salvataggio dal Backoffice riavvia il polling (`restartPolling`).
+
+## IPC (main ↔ renderer)
+
+- invoke: `jira:getMyself`, `settings:get`, `settings:save`, `poll:getState`, `poll:now`, `poll:markRead`, `jira:openIssue`
+- eventi main → renderer: `poll:state` (stato completo a ogni cambiamento), `poll:select` (click su notifica → apre l'issue)
+
 ## Logica di polling Jira
 
-- Endpoint: `GET /rest/api/3/search` con JQL `project = HD AND updated >= "<lastPollAt>"`, `fields` include `comment`.
-  - Nota: Atlassian sta migrando a `/rest/api/3/search/jql` (paginazione con `nextPageToken`, senza `total`).
-- Per ogni issue restituita:
-  - `fields.created > lastPollAt` → **nuovo task**
-  - altrimenti, i commenti con `created > lastPollAt` → **nuovi commenti**
-- Il body dei commenti è in formato ADF (Atlassian Document Format): il testo sta in `body.content[].content[].text`.
-- Il campo `_request` nel mock non esiste nella risposta reale: documenta solo la chiamata simulata.
+- **URL → JQL** (`resolveJql`, cache 10 min), l'host deve coincidere con `JIRA_BASE_URL`:
+  - coda Service Desk `.../projects/KEY/queues/custom/ID` → `GET /rest/servicedeskapi/servicedesk/projectKey:KEY/queue/ID` (campo `jql`)
+  - `?filter=ID` → `GET /rest/api/3/filter/ID`; `?jql=...` → usata così com'è
+  - `.../projects/KEY` o `.../browse/KEY` → `project = "KEY"`
+- **Ricerca**: `POST /rest/api/3/search/jql` (paginazione con `nextPageToken`/`isLast`, niente `total`) con JQL `(<jql senza ORDER BY>) AND updated >= "yyyy/MM/dd HH:mm" ORDER BY updated DESC`, `fields` include `comment`.
+  - La data JQL è al minuto e nel fuso dell'utente Jira (Europe/Rome, uguale al PC).
+- **Per tabella**:
+  - primo giro = baseline: issue aggiornate nelle ultime 24h, popolano la lista **senza notifiche**;
+  - giri successivi: `since = ultimo polling − 60s` (overlap per precisione al minuto e skew di orologio); duplicati scartati con i set `notifiedIssues` / `notifiedComments`.
+- **Per ogni issue**:
+  - `fields.created > since` → **nuovo task** (assorbe i suoi commenti in un'unica notifica)
+  - altrimenti i commenti con `created > since` → **nuovi commenti**
+  - task/commenti dell'utente corrente (accountId da `/myself`) sono ignorati
+- Più di 3 eventi nello stesso giro → una notifica riassuntiva.
+- Il giro successivo è schedulato con `setTimeout` a fine giro (niente sovrapposizioni); `pollNow` durante un giro in corso ne accoda un altro.
+- Lo stato (letti/non letti, ultimo polling) è solo in memoria: al riavvio si riparte dalla baseline.
+- Il body dei commenti è ADF: testo estratto con `adfToText`.
 
 ## Note ambiente
 
 - Rete aziendale dietro proxy: i download di Node/Electron possono fallire, tenerne conto per installazioni e chiamate HTTP.
+- Le chiamate Jira usano `net.fetch` di Electron (passa dal proxy di sistema).
+- `net.fetch` usa di default lo User-Agent di Chromium: con un UA da browser Jira applica il controllo XSRF e risponde **403 ai POST** (anche con `X-Atlassian-Token: no-check`). Per questo `jiraRequest` imposta `User-Agent: hdnotifications/<versione>`.
 
 ## Stato attuale
 
-- Boilerplate electron-vite-react, nessuna logica applicativa implementata.
-- Creato il mock della risposta di polling Jira.
+- UI completa (Home + Backoffice), impostazioni persistenti, polling reale con notifiche native: funzionante contro la coda TCKTASS/19.
+- Da fare / possibili sviluppi: persistenza dello stato di polling tra riavvii, avviso modifiche non salvate nel Backoffice, verifica connessione per singola tabella.
