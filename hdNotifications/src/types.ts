@@ -7,4 +7,100 @@ export interface JiraUser {
 // API esposta dal preload al renderer come window.api
 export interface HdApi {
   getMyself: () => Promise<JiraUser>;
+  getSettings: () => Promise<Settings>;
+  saveSettings: (settings: Settings) => Promise<Settings>;
+  getPollState: () => Promise<PollState>;
+  pollNow: () => Promise<void>;
+  markRead: (issueKey: string) => Promise<void>;
+  openInJira: (issueKey: string) => Promise<void>;
+  // Le sottoscrizioni restituiscono la funzione per annullarle
+  onPollState: (callback: (state: PollState) => void) => () => void;
+  onSelectIssue: (callback: (issueKey: string) => void) => () => void;
+}
+
+// --- Jira issue (sottoinsieme dei campi richiesti dal polling) ---
+
+// Nodo ADF (Atlassian Document Format), usato nel body dei commenti
+export interface AdfNode {
+  type: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  content?: AdfNode[];
+}
+
+export interface JiraUserRef {
+  accountId: string;
+  displayName: string;
+  emailAddress?: string;
+}
+
+export interface JiraComment {
+  id: string;
+  author: JiraUserRef;
+  body: AdfNode;
+  created: string;
+  updated: string;
+}
+
+export interface JiraIssue {
+  id: string;
+  key: string;
+  self: string;
+  fields: {
+    summary: string;
+    issuetype: { name: string };
+    status: { name: string; statusCategory: { key: string; name: string } };
+    priority: { name: string } | null;
+    assignee: JiraUserRef | null;
+    reporter: JiraUserRef | null;
+    created: string;
+    updated: string;
+    comment: { comments: JiraComment[]; total: number };
+  };
+}
+
+// Impostazioni modificabili dal backoffice
+export const POLL_INTERVAL_OPTIONS = [10, 30, 60] as const;
+export type PollIntervalSeconds = (typeof POLL_INTERVAL_OPTIONS)[number];
+
+// Tabella/coda Jira da monitorare
+export interface JiraTable {
+  id: string;
+  label: string; // facoltativa: stringa vuota se non impostata
+  url: string;
+  enabled: boolean;
+}
+
+export interface Settings {
+  tables: JiraTable[];
+  pollIntervalSeconds: PollIntervalSeconds;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  tables: [],
+  pollIntervalSeconds: 60,
+};
+
+// --- Stato del polling (main → renderer) ---
+
+export interface PollItem {
+  issue: JiraIssue;
+  tableLabels: string[]; // tabelle in cui compare l'issue
+  newIssue: boolean; // creata dopo l'avvio del monitoraggio
+  newCommentIds: string[]; // commenti arrivati dopo l'avvio del monitoraggio
+  unread: boolean; // novità non ancora aperte dall'utente
+}
+
+export interface PollTableStatus {
+  tableId: string;
+  label: string;
+  lastPollAt: string | null;
+  error: string | null;
+}
+
+export interface PollState {
+  items: PollItem[]; // ordinati per ultimo aggiornamento, più recente prima
+  tables: PollTableStatus[];
+  lastPollAt: string | null;
+  polling: boolean;
 }

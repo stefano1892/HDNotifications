@@ -31,7 +31,12 @@
         "status": {
           "id": "1",
           "name": "Open",
-          "statusCategory": { "id": 2, "key": "new", "name": "To Do", "colorName": "blue-gray" }
+          "statusCategory": {
+            "id": 2,
+            "key": "new",
+            "name": "To Do",
+            "colorName": "blue-gray"
+          }
         },
         "priority": {
           "id": "2",
@@ -43,7 +48,9 @@
           "accountId": "5f8a1b2c3d4e5f0012345678",
           "displayName": "Mario Rossi",
           "emailAddress": "mario.rossi@example.com",
-          "avatarUrls": { "48x48": "https://avatar-management.example.com/mario.png" },
+          "avatarUrls": {
+            "48x48": "https://avatar-management.example.com/mario.png"
+          },
           "active": true
         },
         "created": "2026-12-02T14:38:12.000+0100",
@@ -72,7 +79,12 @@
         "status": {
           "id": "3",
           "name": "In Progress",
-          "statusCategory": { "id": 4, "key": "indeterminate", "name": "In Progress", "colorName": "yellow" }
+          "statusCategory": {
+            "id": 4,
+            "key": "indeterminate",
+            "name": "In Progress",
+            "colorName": "yellow"
+          }
         },
         "priority": {
           "id": "3",
@@ -83,14 +95,18 @@
           "accountId": "5f8a1b2c3d4e5f0087654321",
           "displayName": "Luca Bianchi",
           "emailAddress": "luca.bianchi@example.com",
-          "avatarUrls": { "48x48": "https://avatar-management.example.com/luca.png" },
+          "avatarUrls": {
+            "48x48": "https://avatar-management.example.com/luca.png"
+          },
           "active": true
         },
         "reporter": {
           "accountId": "5f8a1b2c3d4e5f00aabbccdd",
           "displayName": "Giulia Verdi",
           "emailAddress": "giulia.verdi@example.com",
-          "avatarUrls": { "48x48": "https://avatar-management.example.com/giulia.png" },
+          "avatarUrls": {
+            "48x48": "https://avatar-management.example.com/giulia.png"
+          },
           "active": true
         },
         "created": "2026-12-01T09:15:40.000+0100",
@@ -109,7 +125,15 @@
                 "type": "doc",
                 "version": 1,
                 "content": [
-                  { "type": "paragraph", "content": [{ "type": "text", "text": "Presa in carico, passo in giornata." }] }
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Presa in carico, passo in giornata."
+                      }
+                    ]
+                  }
                 ]
               },
               "created": "2026-12-01T10:02:11.000+0100",
@@ -128,7 +152,15 @@
                 "type": "doc",
                 "version": 1,
                 "content": [
-                  { "type": "paragraph", "content": [{ "type": "text", "text": "Ci sono aggiornamenti? Abbiamo bisogno di stampare i contratti entro le 16." }] }
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Ci sono aggiornamenti? Abbiamo bisogno di stampare i contratti entro le 16."
+                      }
+                    ]
+                  }
                 ]
               },
               "created": "2026-12-02T14:41:05.000+0100",
@@ -158,7 +190,12 @@
         "status": {
           "id": "10005",
           "name": "Waiting for customer",
-          "statusCategory": { "id": 4, "key": "indeterminate", "name": "In Progress", "colorName": "yellow" }
+          "statusCategory": {
+            "id": 4,
+            "key": "indeterminate",
+            "name": "In Progress",
+            "colorName": "yellow"
+          }
         },
         "priority": {
           "id": "4",
@@ -191,7 +228,15 @@
                 "type": "doc",
                 "version": 1,
                 "content": [
-                  { "type": "paragraph", "content": [{ "type": "text", "text": "Serve l'approvazione del responsabile per procedere con l'acquisto." }] }
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Serve l'approvazione del responsabile per procedere con l'acquisto."
+                      }
+                    ]
+                  }
                 ]
               },
               "created": "2026-11-29T11:00:00.000+0100",
@@ -210,7 +255,15 @@
                 "type": "doc",
                 "version": 1,
                 "content": [
-                  { "type": "paragraph", "content": [{ "type": "text", "text": "Approvazione allegata, grazie." }] }
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Approvazione allegata, grazie."
+                      }
+                    ]
+                  }
                 ]
               },
               "created": "2026-12-02T14:35:47.000+0100",
