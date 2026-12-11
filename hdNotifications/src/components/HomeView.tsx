@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { adfToText } from '../adf';
 import type { PollItem, PollState } from '../types';
 
@@ -7,6 +8,40 @@ interface Props {
   onSelect: (issueKey: string) => void;
   onRefresh: () => void;
 }
+
+type Filter = 'all' | 'new' | 'updated' | 'unread';
+
+const FILTERS: {
+  id: Filter;
+  label: string;
+  match: (item: PollItem) => boolean;
+  empty: string;
+}[] = [
+  {
+    id: 'all',
+    label: 'Tutti',
+    match: () => true,
+    empty: 'Nessun aggiornamento nelle ultime 24 ore.',
+  },
+  {
+    id: 'new',
+    label: 'Nuovi',
+    match: (i) => i.newIssue,
+    empty: "Nessun nuovo task dall'avvio del monitoraggio.",
+  },
+  {
+    id: 'updated',
+    label: 'Aggiornati',
+    match: (i) => i.newCommentIds.length > 0,
+    empty: "Nessun nuovo commento dall'avvio del monitoraggio.",
+  },
+  {
+    id: 'unread',
+    label: 'Non letti',
+    match: (i) => i.unread,
+    empty: 'Nessun elemento da leggere.',
+  },
+];
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('it-IT', {
@@ -29,7 +64,12 @@ export default function HomeView({
   onSelect,
   onRefresh,
 }: Props) {
+  const [filter, setFilter] = useState<Filter>('all');
   const items = state?.items ?? [];
+  const activeFilter = FILTERS.find((f) => f.id === filter) ?? FILTERS[0];
+  const visibleItems = items.filter(activeFilter.match);
+  // Il dettaglio resta visibile anche se l'elemento esce dal filtro
+  // (es. "Non letti" dopo averlo aperto)
   const selected = items.find((i) => i.issue.key === selectedKey) ?? null;
   const unreadCount = items.filter((i) => i.unread).length;
   const errors = state?.tables.filter((t) => t.error) ?? [];
@@ -71,17 +111,35 @@ export default function HomeView({
               ⚠ {t.label}: {t.error}
             </div>
           ))}
+          <div className="filter-bar" role="group" aria-label="Filtro">
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={f.id === filter ? 'active' : undefined}
+                aria-pressed={f.id === filter}
+                onClick={() => setFilter(f.id)}
+              >
+                {f.label}
+                {f.id !== 'all' && (
+                  <span className="filter-count">
+                    {items.filter(f.match).length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
         </header>
 
         {state && state.tables.length === 0 ? (
           <p className="empty">
             Nessuna tabella attiva: aggiungine una dal Backoffice.
           </p>
-        ) : items.length === 0 ? (
-          <p className="empty">Nessun aggiornamento nelle ultime 24 ore.</p>
+        ) : visibleItems.length === 0 ? (
+          <p className="empty">{activeFilter.empty}</p>
         ) : (
           <ul>
-            {items.map((item) => (
+            {visibleItems.map((item) => (
               <li key={item.issue.key}>
                 <IssueListItem
                   item={item}

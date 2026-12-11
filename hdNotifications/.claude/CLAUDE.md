@@ -22,7 +22,7 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 - `src/preload.ts` — espone `window.api` (`HdApi`) al renderer via `contextBridge`
 - `src/renderer.tsx`, `src/App.tsx` — UI React; `src/components/`:
   - `Sidebar.tsx` — navigazione Home / Backoffice + stato connessione Jira
-  - `HomeView.tsx` — 1/4 lista risultati del polling, 3/4 dettaglio issue
+  - `HomeView.tsx` — 1/4 lista risultati del polling (filtro Tutti / Nuovi / Aggiornati = nuovi commenti / Non letti, stato solo locale), 3/4 dettaglio issue
   - `BackofficeView.tsx` — lista tabelle Jira (etichetta, toggle, modifica, elimina) + select intervallo
   - `CredentialsSection.tsx` — sezione "Connessione Jira" del Backoffice (URL, email, token, scadenza)
 - `src/mock/jira-poll-response.json` — mock di una risposta Jira (non più usato dall'app)
