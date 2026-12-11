@@ -1,5 +1,6 @@
 // Polling periodico delle tabelle Jira configurate e notifiche native di
-// nuovi task e nuovi commenti.
+// nuovi task, nuovi commenti e (se attivate) modifiche, secondo le
+// preferenze di notifica del Backoffice.
 //
 // Per ogni tabella:
 // - il primo giro è la "baseline": carica le issue aggiornate nelle ultime
@@ -23,12 +24,14 @@ import {
   searchUpdatedSince,
 } from './jira';
 import { loadSettings } from './settings';
+import { DEFAULT_NOTIFICATIONS } from './types';
 import type {
   IssueChange,
   IssueChangeField,
   JiraComment,
   JiraIssue,
   JiraTable,
+  NotificationPrefs,
   PollItem,
   PollState,
   Settings,
@@ -52,9 +55,12 @@ interface TableRuntime {
   leftKeys: Set<string>; // issue uscite dalla JQL della tabella
 }
 
+// Possibili notifiche per un'issue, in ordine di priorità: se ne mostra una
+// sola per issue, la prima abilitata nelle preferenze
 type PollEvent =
   | { kind: 'issue'; issue: JiraIssue }
-  | { kind: 'comments'; issue: JiraIssue; comments: JiraComment[] };
+  | { kind: 'comments'; issue: JiraIssue; comments: JiraComment[] }
+  | { kind: 'changes'; issue: JiraIssue; changes: IssueChange[] };
 
 const runtimes = new Map<string, TableRuntime>(); // per id tabella
 const items = new Map<string, PollItem>(); // per chiave issue
@@ -69,6 +75,7 @@ let timer: NodeJS.Timeout | null = null;
 let polling = false;
 let pollAgain = false;
 let lastPollAt: Date | null = null;
+let notificationPrefs: NotificationPrefs = DEFAULT_NOTIFICATIONS;
 
 function tableName(table: JiraTable): string {
   return table.label || table.url;
@@ -153,6 +160,7 @@ function syncTables(settings: Settings) {
 
   pruneItems();
   intervalMs = settings.pollIntervalSeconds * 1000;
+  notificationPrefs = settings.notifications;
 }
 
 // Rimuove le issue che non appartengono più a nessuna tabella
@@ -213,7 +221,7 @@ function processIssue(
   rt: TableRuntime,
   since: Date,
   mode: 'baseline' | 'queue' | 'left',
-): PollEvent | null {
+): PollEvent[] {
   rt.issueKeys.add(issue.key);
   if (mode === 'left') rt.leftKeys.add(issue.key);
   else rt.leftKeys.delete(issue.key);
@@ -234,9 +242,12 @@ function processIssue(
     items.set(issue.key, item);
   } else if (Date.parse(f.updated) < Date.parse(item.issue.fields.updated)) {
     // Versione più vecchia di quella già nota (stessa issue in più tabelle)
-    return null;
-  } else if (mode !== 'baseline') {
-    const changes = diffIssue(item.issue, issue);
+    return [];
+  }
+
+  let changes: IssueChange[] = [];
+  if (mode !== 'baseline' && item.issue !== issue) {
+    changes = diffIssue(item.issue, issue);
     if (changes.length > 0) {
       item.changes = [...item.changes, ...changes].slice(-MAX_CHANGES);
       item.unread = true;
@@ -244,7 +255,9 @@ function processIssue(
   }
   item.issue = issue;
 
-  if (mode !== 'queue') return null;
+  const changesEvent: PollEvent[] =
+    changes.length > 0 ? [{ kind: 'changes', issue, changes }] : [];
+  if (mode !== 'queue') return changesEvent;
 
   const isNewIssue =
     !notifiedIssues.has(issue.key) &&
@@ -273,11 +286,12 @@ function processIssue(
   }
 
   // Un task nuovo assorbe i suoi commenti in un'unica notifica
-  if (isNewIssue) return { kind: 'issue', issue };
+  if (isNewIssue) return [{ kind: 'issue', issue }];
+  const events: PollEvent[] = [];
   if (newComments.length > 0) {
-    return { kind: 'comments', issue, comments: newComments };
+    events.push({ kind: 'comments', issue, comments: newComments });
   }
-  return null;
+  return [...events, ...changesEvent];
 }
 
 async function pollTable(rt: TableRuntime): Promise<PollEvent[]> {
@@ -295,15 +309,11 @@ async function pollTable(rt: TableRuntime): Promise<PollEvent[]> {
 
     const events: PollEvent[] = [];
     for (const issue of issues) {
-      const event = processIssue(
-        issue,
-        rt,
-        since,
-        baseline ? 'baseline' : 'queue',
+      events.push(
+        ...processIssue(issue, rt, since, baseline ? 'baseline' : 'queue'),
       );
-      if (event) events.push(event);
     }
-    if (!baseline) await refreshLeftIssues(rt, issues, since);
+    if (!baseline) events.push(...(await refreshLeftIssues(rt, issues, since)));
     rt.lastPollAt = pollStart;
     rt.error = null;
     console.log(
@@ -324,26 +334,30 @@ async function refreshLeftIssues(
   rt: TableRuntime,
   queueIssues: JiraIssue[],
   since: Date,
-) {
+): Promise<PollEvent[]> {
   const returned = new Set(queueIssues.map((i) => i.key));
   const keys = [...rt.issueKeys].filter((k) => !returned.has(k));
-  if (keys.length === 0) return;
+  if (keys.length === 0) return [];
 
   try {
     const { issues, missingKeys } = await searchKeysUpdatedSince(keys, since);
-    if (runtimes.get(rt.table.id) !== rt) return;
-    for (const issue of issues) processIssue(issue, rt, since, 'left');
+    if (runtimes.get(rt.table.id) !== rt) return [];
+    const events = issues.flatMap((issue) =>
+      processIssue(issue, rt, since, 'left'),
+    );
     for (const key of missingKeys) {
       rt.issueKeys.delete(key);
       rt.leftKeys.delete(key);
     }
     if (missingKeys.length > 0) pruneItems();
+    return events;
   } catch (err) {
     // Non blocca il polling della coda: si riprova al giro successivo
     console.error(
       `Aggiornamento issue uscite da "${tableName(rt.table)}" fallito:`,
       err,
     );
+    return [];
   }
 }
 
@@ -385,9 +399,7 @@ export async function pollNow(): Promise<void> {
     }
 
     const results = await Promise.all([...runtimes.values()].map(pollTable));
-    // Stessa issue in più tabelle: la dedup è già fatta via notifiedIssues /
-    // notifiedComments, quindi gli eventi sono distinti
-    notify(results.flat());
+    notify(selectNotifications(results.flat()));
     trimItems();
     lastPollAt = new Date();
   } finally {
@@ -453,17 +465,48 @@ function showNotification(title: string, body: string, issueKey?: string) {
   notification.show();
 }
 
+const EVENT_PREF: Record<PollEvent['kind'], keyof NotificationPrefs> = {
+  issue: 'newIssues',
+  comments: 'comments',
+  changes: 'changes',
+};
+
+// Tiene solo i tipi di evento abilitati e al massimo una notifica per issue
+// (la prima, cioè la più importante)
+function selectNotifications(events: PollEvent[]): PollEvent[] {
+  const seen = new Set<string>();
+  return events.filter((e) => {
+    if (!notificationPrefs[EVENT_PREF[e.kind]]) return false;
+    if (seen.has(e.issue.key)) return false;
+    seen.add(e.issue.key);
+    return true;
+  });
+}
+
+const CHANGE_LABELS: Record<IssueChangeField, string> = {
+  status: 'Stato',
+  assignee: 'Assegnatario',
+  priority: 'Priorità',
+};
+
+function describeChange(c: IssueChange): string {
+  return `${CHANGE_LABELS[c.field]}: ${c.from ?? '—'} → ${c.to ?? '—'}`;
+}
+
 function notify(events: PollEvent[]) {
   if (events.length === 0) return;
 
   if (events.length > MAX_SINGLE_NOTIFICATIONS) {
-    const issues = events.filter((e) => e.kind === 'issue').length;
-    const comments = events
-      .filter((e) => e.kind === 'comments')
-      .reduce((n, e) => n + (e.kind === 'comments' ? e.comments.length : 0), 0);
+    const count = (kind: PollEvent['kind']) =>
+      events.filter((e) => e.kind === kind).length;
+    const comments = events.reduce(
+      (n, e) => n + (e.kind === 'comments' ? e.comments.length : 0),
+      0,
+    );
     const parts = [
-      issues && `${issues} nuovi task`,
+      count('issue') && `${count('issue')} nuovi task`,
       comments && `${comments} nuovi commenti`,
+      count('changes') && `${count('changes')} task modificati`,
     ].filter(Boolean);
     showNotification('Aggiornamenti Help Desk', parts.join(', '));
     return;
@@ -476,6 +519,12 @@ function notify(events: PollEvent[]) {
       showNotification(
         `Nuovo task ${key}`,
         truncate(by ? `${fields.summary} — ${by}` : fields.summary),
+        key,
+      );
+    } else if (event.kind === 'changes') {
+      showNotification(
+        `${key} modificato`,
+        truncate(event.changes.map(describeChange).join(' · ')),
         key,
       );
     } else if (event.comments.length === 1) {

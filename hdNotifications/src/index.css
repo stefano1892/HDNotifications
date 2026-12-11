@@ -402,6 +402,49 @@ button.secondary {
   color: inherit;
 }
 
+/* ---------- Preferenze notifiche ---------- */
+
+.notify-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.notify-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.notify-option:hover {
+  background: var(--bg);
+}
+
+.notify-option .notify-option-icon {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+.notify-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.notify-option.active .notify-option-icon {
+  opacity: 1;
+  filter: none;
+}
+
 /* ---------- Lista tabelle Jira ---------- */
 
 .table-form {

@@ -24,7 +24,7 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 - `src/renderer.tsx`, `src/App.tsx` — UI React; `src/components/`:
   - `Sidebar.tsx` — navigazione Home / Backoffice + stato connessione Jira
   - `HomeView.tsx` — 1/4 lista risultati del polling (filtro Tutti / Nuovi / Aggiornati = nuovi commenti o modifiche / Non letti, stato solo locale; tag "Fuori coda" e "✎ N"), 3/4 dettaglio issue con storico modifiche
-  - `BackofficeView.tsx` — lista tabelle Jira (etichetta, toggle, modifica, elimina) + select intervallo
+  - `BackofficeView.tsx` — lista tabelle Jira (etichetta, toggle, modifica, elimina) + select intervallo + preferenze notifiche a schermo (pulsanti con icona)
   - `CredentialsSection.tsx` — sezione "Connessione Jira" del Backoffice (URL, email, token, scadenza)
 - `src/mock/jira-poll-response.json` — mock di una risposta Jira (non più usato dall'app)
 - `forge.config.mts`, `vite.*.config.mts` — build/packaging
@@ -47,6 +47,7 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
 - Impostazioni utente in `%APPDATA%\hdnotifications\settings.json`, gestite solo dal main (scrittura atomica tmp + rename, validazione in `sanitize`):
   - `tables: { id, label, url, enabled }[]` — il vecchio formato `jiraUrls: string[]` viene migrato automaticamente
   - `pollIntervalSeconds`: 10 | 30 | 60
+  - `notifications: { newIssues, comments, changes }` — per quali eventi mostrare la notifica nativa (default: task e commenti sì, modifiche no); la lista in Home si aggiorna comunque
 - Il salvataggio dal Backoffice riavvia il polling (`restartPolling`).
 
 ## IPC (main ↔ renderer)
@@ -70,8 +71,9 @@ App desktop Electron che fa polling su Jira (code/progetti Help Desk) e notifica
   - `fields.created > since` → **nuovo task** (assorbe i suoi commenti in un'unica notifica)
   - altrimenti i commenti con `created > since` → **nuovi commenti**
   - task/commenti dell'utente corrente (accountId da `/myself`) sono ignorati
-  - stato, assegnatario e priorità confrontati con la versione precedente → `changes` (max 20 per issue), l'issue diventa non letta ma **senza notifica nativa**; l'autore della modifica non è noto, quindi anche le proprie modifiche contano
+  - stato, assegnatario e priorità confrontati con la versione precedente → `changes` (max 20 per issue), l'issue diventa non letta; notifica nativa solo se `notifications.changes` è attivo (anche per le issue uscite dalla coda); l'autore della modifica non è noto, quindi anche le proprie modifiche contano
 - **Issue uscite dalla coda** (es. prese in carico): dopo la ricerca, le issue della tabella non restituite si cercano per chiave (`searchKeysUpdatedSince`, `key in (...) AND updated >= since`, blocchi da 50; le chiavi inesistenti vengono tolte dalla JQL e scartate). Quelle trovate si aggiornano e finiscono in `leftKeys`: `outOfQueue` se fuori da tutte le loro tabelle, solo aggiornamento campi, niente notifiche di task/commenti. Se tornano nella JQL tornano normali.
+- Gli eventi si filtrano con le preferenze `notifications` e se ne tiene al massimo uno per issue (priorità: nuovo task > commenti > modifiche).
 - Più di 3 eventi nello stesso giro → una notifica riassuntiva.
 - Il giro successivo è schedulato con `setTimeout` a fine giro (niente sovrapposizioni); `pollNow` durante un giro in corso ne accoda un altro.
 - Lo stato (letti/non letti, ultimo polling) è solo in memoria: al riavvio si riparte dalla baseline.

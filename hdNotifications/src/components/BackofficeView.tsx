@@ -6,6 +6,7 @@ import type {
   CredentialsSaveResult,
   CredentialsStatus,
   JiraTable,
+  NotificationPrefs,
   PollIntervalSeconds,
   Settings,
 } from '../types';
@@ -23,6 +24,32 @@ type SaveState =
   | { kind: 'saving' }
   | { kind: 'saved' }
   | { kind: 'error'; message: string };
+
+const NOTIFICATION_OPTIONS: {
+  key: keyof NotificationPrefs;
+  icon: string;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    key: 'newIssues',
+    icon: '🆕',
+    label: 'Nuovi task',
+    hint: 'Task creati da altri nelle tabelle monitorate',
+  },
+  {
+    key: 'comments',
+    icon: '💬',
+    label: 'Commenti',
+    hint: 'Nuovi commenti di altri sui task in lista',
+  },
+  {
+    key: 'changes',
+    icon: '✎',
+    label: 'Modifiche',
+    hint: 'Cambi di stato, assegnatario o priorità (anche quelli fatti da te)',
+  },
+];
 
 // Restituisce un messaggio di errore, o null se l'URL è valido.
 // excludeId: la tabella in modifica, da ignorare nel controllo duplicati
@@ -60,11 +87,15 @@ export default function BackofficeView({
   const [interval, setIntervalValue] = useState<PollIntervalSeconds>(
     settings.pollIntervalSeconds,
   );
+  const [notifications, setNotifications] = useState<NotificationPrefs>(
+    settings.notifications,
+  );
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const dirty =
     interval !== settings.pollIntervalSeconds ||
+    JSON.stringify(notifications) !== JSON.stringify(settings.notifications) ||
     JSON.stringify(tables) !== JSON.stringify(settings.tables);
 
   // Ogni modifica locale invalida l'esito dell'ultimo salvataggio
@@ -95,7 +126,7 @@ export default function BackofficeView({
   async function handleSave() {
     setSaveState({ kind: 'saving' });
     try {
-      await onSave({ tables, pollIntervalSeconds: interval });
+      await onSave({ tables, pollIntervalSeconds: interval, notifications });
       setSaveState({ kind: 'saved' });
     } catch (err) {
       setSaveState({
@@ -158,6 +189,35 @@ export default function BackofficeView({
           ))}
         </select>
       </label>
+
+      <section className="field">
+        <span className="field-label">Notifiche a schermo</span>
+        <span className="field-hint">
+          La lista in Home si aggiorna comunque: qui scegli solo per quali
+          eventi mostrare il popup di Windows.
+        </span>
+        <div className="notify-options">
+          {NOTIFICATION_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={`notify-option ${notifications[opt.key] ? 'active' : ''}`}
+              aria-pressed={notifications[opt.key]}
+              title={opt.hint}
+              onClick={() => {
+                setNotifications({
+                  ...notifications,
+                  [opt.key]: !notifications[opt.key],
+                });
+                setSaveState({ kind: 'idle' });
+              }}
+            >
+              <span className="notify-option-icon">{opt.icon}</span>
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </section>
 
       <div className="form-actions">
         <button

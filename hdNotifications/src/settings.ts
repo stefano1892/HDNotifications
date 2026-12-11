@@ -4,8 +4,17 @@ import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DEFAULT_SETTINGS, POLL_INTERVAL_OPTIONS } from './types';
-import type { JiraTable, PollIntervalSeconds, Settings } from './types';
+import {
+  DEFAULT_NOTIFICATIONS,
+  DEFAULT_SETTINGS,
+  POLL_INTERVAL_OPTIONS,
+} from './types';
+import type {
+  JiraTable,
+  NotificationPrefs,
+  PollIntervalSeconds,
+  Settings,
+} from './types';
 
 function settingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -53,6 +62,17 @@ function sanitizeTables(obj: Record<string, unknown>): JiraTable[] {
   return tables;
 }
 
+function sanitizeNotifications(raw: unknown): NotificationPrefs {
+  const obj = asRecord(raw);
+  const pick = (key: keyof NotificationPrefs) =>
+    typeof obj[key] === 'boolean' ? obj[key] : DEFAULT_NOTIFICATIONS[key];
+  return {
+    newIssues: pick('newIssues'),
+    comments: pick('comments'),
+    changes: pick('changes'),
+  };
+}
+
 // Accetta dati non fidati (file su disco o IPC) e restituisce Settings validi,
 // usando i default per i campi mancanti o non validi
 function sanitize(raw: unknown): Settings {
@@ -63,7 +83,11 @@ function sanitize(raw: unknown): Settings {
     ? obj.pollIntervalSeconds
     : DEFAULT_SETTINGS.pollIntervalSeconds;
 
-  return { tables, pollIntervalSeconds };
+  return {
+    tables,
+    pollIntervalSeconds,
+    notifications: sanitizeNotifications(obj.notifications),
+  };
 }
 
 export async function loadSettings(): Promise<Settings> {

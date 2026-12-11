@@ -99,14 +99,30 @@ export interface JiraTable {
   enabled: boolean;
 }
 
+// Tipi di evento per cui mostrare la notifica nativa (la lista in Home si
+// aggiorna comunque)
+export interface NotificationPrefs {
+  newIssues: boolean; // nuovi task
+  comments: boolean; // nuovi commenti
+  changes: boolean; // cambi di stato, assegnatario o priorità
+}
+
 export interface Settings {
   tables: JiraTable[];
   pollIntervalSeconds: PollIntervalSeconds;
+  notifications: NotificationPrefs;
 }
+
+export const DEFAULT_NOTIFICATIONS: NotificationPrefs = {
+  newIssues: true,
+  comments: true,
+  changes: false,
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   tables: [],
   pollIntervalSeconds: 60,
+  notifications: DEFAULT_NOTIFICATIONS,
 };
 
 // --- Stato del polling (main → renderer) ---
